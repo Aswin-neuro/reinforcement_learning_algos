@@ -1,264 +1,120 @@
-# Anxiety-Dependent Learning via Latent State Inference
+# Anxiety-Dependent Learning via Latent State Inference: Preliminary Models
 
-## Goal: before the actual implementation, we wanted to test how pavlovian bias can affect state learning vs continuous learning.
+Preliminary simulations and toy models for my master's thesis, *Computational Modeling of Anxiety-Dependent Reward Learning Across Volatile and Stochastic Environments via Latent State Inference* (Decision Lab, IIT Kanpur; supervisor: Dr. Arjun Ramakrishnan).
 
-This repository implements a computational cognitive model to understand how **anxiety and conflict modulate learning** in humans and simulated agents. We use **Hidden Markov Models (HMMs)** to infer latent task blocks (high/low conflict, medium conflict) from observed behavior (choices and rewards), extending classical reinforcement learning theory.
+> **Status:** practice code. These notebooks build the pieces the thesis needs: a generative reinforcement learning (RL) agent, parameter recovery, and latent state inference with Hidden Markov Models (HMMs). The thesis models themselves (adapting the latent state inference model of Zika et al., 2023) are not in this repository.
 
-## Quick Start
+## Question
 
-1. **Install dependencies:**
-   ```bash
-   pip install -e .
-   ```
+Before building the full latent state model, I wanted to answer a simpler question. **Can the hidden block structure of a Go/NoGo task be recovered from an agent's behavior alone?** And how does Pavlovian bias shape what is recoverable?
 
-2. **Run the full pipeline:**
-   - Execute notebooks in order: `01_mle` → `02_simulation` → `03_hmm_inference` → `04_analysis`
-   - Each notebook saves outputs to `data/` for downstream use
+In the task, the proportion of Pavlovian-congruent and Pavlovian-incongruent trials changes from block to block. If an observer (or a participant) can infer which block it is in, it could learn about each block separately instead of using a single running estimate. That distinction, between state-based and continuous learning, is the one the thesis tests in anxious and non-anxious participants.
 
-3. **Review results:**
-   - HMM state assignments + transition matrices in `03_hmm_inference/4_hmm_action_outcome_valence.ipynb`
-   - Agent Q-value and surprise reconstructions in `04_analysis/5_tracking_agent_qvals_sv.ipynb`
+## Contents
 
----
+| Step | Notebook | What it does |
+|---|---|---|
+| 1 | `01_mle_fundamentals/1_maximum_likelihood_estimation_coin_toss.ipynb` | Expectation-Maximization on a two-coin mixture, written from scratch. Intuition for latent variable inference. |
+| 2 | `02_simulation/2_gng-Simulating_Agent_&_Param-Recovery.ipynb` | Builds the task environment, simulates a Go/NoGo RL agent, and recovers its parameters by maximum likelihood. |
+| 3 | `03_hmm_inference/3_HMM_Inferblock_Action-Outcome.ipynb` | Fits a 3-state categorical HMM to (choice, outcome) pairs to infer the hidden block. |
+| 4 | `03_hmm_inference/4_HMM_Inferblock_Action-Outcome-Valence.ipynb` | Adds cue valence to the HMM observations, plus a sliding-window accuracy baseline. |
+| 5 | `04_analysis/5_tracking_agent's_Qvals&SV.ipynb` | Replays the agent's trial-by-trial Q-values and stimulus values. |
+| – | `exploratory/` | Multi-armed bandit practice (ε-greedy, UCB, gradient bandits) and HMM drafts. |
+| – | `models/gng_m3.stan` | Reference Stan model (see Attribution below). It is not called by any notebook. |
 
-## Project Components
+## Task
 
-### 1. **MLE Fundamentals** (`notebooks/01_mle_fundamentals/`)
+An orthogonalized Go/NoGo task with four trial types:
 
-**Notebook:** `1_maximum_likelihood_estimation_coin_toss.ipynb`
+| Trial type | Cue valence | Correct action | Pavlovian relation |
+|---|---|---|---|
+| Go-to-Win (GW) | +1 | Go | Congruent (PC) |
+| NoGo-to-Avoid-Loss (NAL) | −1 | NoGo | Congruent (PC) |
+| NoGo-to-Win (NW) | +1 | NoGo | Incongruent (PI) |
+| Go-to-Avoid-Loss (GAL) | −1 | Go | Incongruent (PI) |
 
-**Purpose:**  
-Introductory tutorial on Expectation-Maximization (EM) estimation using a toy coin-toss example. Builds intuition for latent variable inference applied later to task block detection.
+The blocks differ only in their proportion of congruent trials: medium conflict (MC) is 50% PC, high conflict (HC) is 30% PC, and low conflict (LC) is 70% PC. Trials are shuffled within each block. Feedback is currently **deterministic**: a correct response always gives +1 on win cues and 0 on loss cues.
 
-**Key Concepts:**
-- Hidden variable: which of two coins is being tossed
-- Observed data: heads/tails sequence
-- Iterative E-step (estimate hidden coin identity) and M-step (update coin bias parameters)
+## Model
 
-**Inputs:** None (synthetic data)
+The agent follows the RW + noise + Go bias + Pavlovian bias model (hBayesDM `gng_m3`; Guitart-Masip et al., 2012), with parameters ξ (noise), ε (learning rate), b (Go bias), π (Pavlovian bias), and ρ (reward sensitivity).
 
-**Outputs:** None (educational only)
-
----
-
-### 2. **Simulation & Parameter Recovery** (`notebooks/02_simulation/`)
-
-**Notebook:** `2_gng_simulation_and_parameter_recovery.ipynb`
-
-**Purpose:**  
-Simulate an RL agent performing a Go/No-Go task under varying **conflict blocks**:
-- **MC (Medium Conflict):** Balanced approach/avoid trials  
-- **HC (High Conflict):** Mostly approach-bias (positive cues) inducing response conflict  
-- **LC (Low Conflict):** Mostly avoid-bias (negative cues) with minimal conflict
-
-Generate synthetic data and validate parameter recovery using maximum likelihood.
-
-**Key Concepts:**
-- Block structure: PC (Pavlovian Congruent - Low conflict), PI (Pavlovian Incongruent - High conflict)
-- Cue valences: -1 (Loss), +1 (Win)
-- Rescorla-Wagner learning updates on Go/No-Go values
-- Parameter recovery: can we re-fit agent parameters from synthetic trajectories?
-
-**Inputs:** 
-- `data/raw/blank_environment.csv` – empty task setup
-- `data/raw/pure_task_environment.csv` – conflict block definitions
-- Other reference CSVs in root
-
-**Outputs:**
-- `data/interim/simulated_agent_4000T.csv` – main synthetic dataset (4000 trials)
-- `data/interim/simulated_agent_400T.csv` – small version for testing
-- Parameter recovery plots and accuracy summaries
-
-**How to Use:**
-1. Open the notebook and run all cells in order
-2. Inspect "Per-Block Summary" and "Per-Trial-Type Accuracy" sections
-3. Check parameter recovery scatter plots (recovered β_go vs. true β_go)
-4. Copy the canonical dataset path for downstream notebooks
-
----
-
-### 3. **HMM Block Inference** (`notebooks/03_hmm_inference/`)
-
-#### **3a. Action-Outcome Only** 
-**Notebook:** `3_hmm_action_outcome.ipynb`
-
-**Purpose:**  
-Fit a 3-state categorical HMM to agent **choices and rewards** alone (ignoring cue valence) to infer which hidden block the agent is in over time.
-
-**Key Concepts:**
-- Observation encoding: (Agent_Choice, Agent_Reward) → integer 0–5  
-- 3 hidden states ≈ {low-conflict, medium-conflict, high-conflict} or similar latent grouping  
-- Viterbi decoding to assign state sequence
-- Emission and transition matrices reveal block-specific behavior signatures
-
-**Inputs:**
-- `data/interim/simulated_agent_4000T.csv`
-
-**Outputs:**
-- Transition matrix and emission probabilities
-- Confusion matrix: True Block vs. Inferred HMM State
-- `data/processed/hmm_predictions_action_outcome.csv` (if saved)
-
-**How to Use:**
-1. Load the simulated data from Step 2
-2. Create observation tuples and fit the HMM
-3. Examine the transition matrix—high self-transition indicates stable blocks
-4. Check emission probabilities: which (choice, reward) pairs favor each state?
-
----
-
-#### **3b. Action-Outcome-Valence (Recommended)**
-**Notebook:** `4_hmm_action_outcome_valence.ipynb`
-
-**Purpose:**  
-Extend HMM inference by including **cue valence** in the observation. This richer feature set often improves block discrimination because MC and LC blocks differ in cue composition.
-
-**Key Concepts:**
-- Observation encoding: (Cue_Valence, Agent_Choice, Agent_Reward) → integer 0–11  
-- Same 3-state HMM but with 12 emission states  
-- Better separation between LC and MC blocks vs. action-outcome alone
-
-
-### 4. **Post-Hoc Analysis: Q-Values & Surprise** (`notebooks/04_analysis/`)
-
-**Notebook:** `5_tracking_agent_qvals_sv.ipynb`
-
-**Purpose:**  
-Given the **inferred HMM block assignments**, reconstruct the agent's trial-by-trial **Q-values** (learned values for Go/No-Go under each cue) and **stimulus value (SV)** to understand what the agent "knew" at each trial.
-
-**Key Concepts:**
-- Forward integration: simulate agent learning replay using inferred blocks
-- Per-trial Q-value estimates for cue combinations
-- Prediction error / surprise quantification
-- Temporal correlation of surprise with state transitions
-
-**Inputs:**
-- `data/interim/simulated_agent_4000T.csv`
-- `data/processed/hmm_predictions_full.csv` (state assignments from 3b)
-
-**Outputs:**
-- `data/processed/agent_qvals_sv_by_trial.csv`
-- Visualizations: Q-value trajectories, surprise peaks at block boundaries
-
-**How to Use:**
-1. Load simulated data and HMM state predictions
-2. Initialize Q and SV values; loop through trials
-3. For each trial, retrieve the inferred block label and apply the appropriate RL update
-4. Inspect surprise curves around known block transitions
-5. Export for further analysis (e.g., correlation with fMRI/behavior)
-
----
-
-## Bayesian Hierarchical Model
-
-**File:** `models/gng_m3.stan`
-
-A **Stan** specification for fitting the full hierarchical model across subjects (if real data is available). Defines:
-- **Latent parameters** per subject: `xi` (inverse temperature), `ep` (learning rate), etc.
-- **Trial-level regressors** generated from Q-values and surprise: `Qgo`, `Qnogo`, `Wgo`, `Wnogo`, `SV`
-- Generative model for binomial choice likelihood
-
-**How to Use:**
-- Fit with `pymc3` or `cmdstanpy` on real behavioral or fMRI data
-- Posterior draws of latent params reveal individual differences in learning under conflict
-
----
-
-## Data Schema
-
-### Key Columns in Simulated Datasets
-
-| Column | Values | Meaning |
-|--------|--------|---------|
-| `Trial` | 1–4000 | Trial index |
-| `Block` | `B1_MC`, `B2_HC1`, `B3_HC2`, `B4_LC` | Task block label |
-| `Conflict` | `MC`, `HC`, `LC` | Conflict level (simplified) |
-| `Trial_Type` | `PC`, `PI`, `NW`, `GAL` | Conflict sub-type (Punished-response vs. inaction, Go/No-Go aligned/opposed) |
-| `Cue_Valence` | –1, +1 | Cue affective value (negative/positive) |
-| `Optimal_Action` | 0, 1 | Correct choice (No-Go=0, Go=1) |
-| `Agent_Choice` | 0, 1 | Agent's choice |
-| `Agent_Reward` | –1, 0, +1 | Outcome |
-| `Correct` | 0, 1 | Whether agent's choice matched optimal |
-| `hmm_state` | 0, 1, 2 | Inferred latent block (added after HMM fitting) |
-
----
-
-## Workflow & Execution Order
+For cue *s* on trial *t*:
 
 ```
+W_Go(s)   = Q_Go(s) + b + π · V(s)
+W_NoGo(s) = Q_NoGo(s)
+p(Go | s) = (1 − ξ) · σ(W_Go(s) − W_NoGo(s)) + ξ / 2
+```
 
-## Installation
+After the outcome *r*, the chosen action's value and the stimulus value are updated:
 
-Clone the repository and install dependencies:
+```
+Q_a(s) ← Q_a(s) + ε · (ρ·r − Q_a(s))
+V(s)   ← V(s)   + ε · (ρ·r − V(s))
+```
+
+Values persist across blocks and are never reset.
+
+## Results so far
+
+**Simulated behavior** (3 blocks × 1,000 trials; ξ = 0.10, ε = 0.15, b = 0.5, π = 1.2, ρ = 2.0). Accuracy is highest on GW (0.94), intermediate on GAL (0.83) and NAL (0.82), and near chance on NW (0.52). That is the expected signature of Go bias combined with Pavlovian bias.
+
+**Parameter recovery** (one simulated agent, L-BFGS-B):
+
+| | ξ | ε | b | π | ρ |
+|---|---|---|---|---|---|
+| True | 0.10 | 0.15 | 0.50 | 1.20 | 2.00 |
+| Recovered | 0.07 | 0.11 | 0.52 | 1.14 | 1.99 |
+
+**HMM block inference.** A 3-state HMM fit on (choice, outcome) separates the high-conflict block from the others almost perfectly. It does **not** separate medium from low conflict. Two of its states alternate with each other on nearly every trial, so they track trial-level variation rather than blocks. Adding cue valence to the observations did not produce a clean medium-conflict state either. A sliding-window comparison of PC and PI accuracy also failed to recover the blocks.
+
+## Limitations and next steps
+
+- Parameter recovery has been run for **one parameter set only**. A proper recovery study needs many sampled parameter sets, with recovered-vs-true correlations for each parameter.
+- Feedback is deterministic. The standard task gives the correct outcome with 80% probability, which is still to be added.
+- The HMM is a descriptive model of the agent's behavior, not a model of the agent's own inference. The thesis replaces it with a latent state inference learner (Zika et al., 2023) that infers states while it learns.
+- The notebook outputs were generated on larger simulated datasets (`simulated_agent_5k.csv`, and a 20,000-trial set) that are not included here. Re-running them on the included data will give different numbers.
+- The notebooks must be run in the folder that contains the CSV files. Some cells depend on variables defined later in the same notebook or in another notebook, so they will not run top to bottom yet.
+
+## Data
+
+`simulated data/raw/`:
+
+| File | Contents |
+|---|---|
+| `blank_environment.csv` | 3,000-trial task sequence with no agent responses |
+| `pure_task_environment.csv` | 300-trial task sequence with no agent responses |
+| `simulated_agent_4000T.csv` | 3,000 simulated trials (despite the file name) |
+| `simulated_agent_400T.csv` | 300 simulated trials (despite the file name) |
+
+Columns: `Trial`, `Block`, `Conflict` (PC/PI), `Trial_Type` (GW/NAL/NW/GAL), `Cue_Valence`, `Optimal_Action`, `Agent_Choice`, `Agent_Reward`, `Correct`.
+
+## Setup
+
+Uses [uv](https://docs.astral.sh/uv/) with Python ≥ 3.11:
 
 ```bash
 git clone https://github.com/Aswin-neuro/anxiety_dependent_learning_via_latent_state_inference.git
 cd anxiety_dependent_learning_via_latent_state_inference
-pip install -e .
+uv sync
+uv run jupyter lab
 ```
 
-**Dependencies:**
-- `jupyter`, `jupyterlab` – notebook environment
-- `numpy`, `pandas`, `scipy` – data handling & optimization
-- `scikit-learn` – parameter recovery, clustering
-- `hmmlearn` – HMM fitting
-- `pymc3`, `arviz` – Bayesian inference (optional)
-- `cmdstanpy` – Stan execution (optional for hierarchical model)
-- `matplotlib`, `seaborn` – visualization
+Core dependencies: `numpy`, `pandas`, `scipy`, `hmmlearn`, `matplotlib`, `seaborn`.
 
----
+## References
 
-## Repository Structure
+- Guitart-Masip, M., Huys, Q. J. M., Fuentemilla, L., Dayan, P., Duzel, E., & Dolan, R. J. (2012). Go and no-go learning in reward and punishment: Interactions between affect and effect. *NeuroImage, 62*(1), 154–166.
+- Cavanagh, J. F., Eisenberg, I., Guitart-Masip, M., Huys, Q., & Frank, M. J. (2013). Frontal theta overrides Pavlovian learning biases. *Journal of Neuroscience, 33*(19), 8541–8548.
+- Ahn, W.-Y., Haines, N., & Zhang, L. (2017). Revealing neurocomputational mechanisms of reinforcement learning and decision-making with the hBayesDM package. *Computational Psychiatry, 1*, 24–57.
+- Zika, O., Wiech, K., Reinecke, A., Browning, M., & Schuck, N. W. (2023). Trait anxiety is associated with hidden state inference during aversive reversal learning. *Nature Communications, 14*. https://doi.org/10.1038/s41467-023-39825-3
+- Rabiner, L. R. (1989). A tutorial on hidden Markov models and selected applications in speech recognition. *Proceedings of the IEEE, 77*(2), 257–286.
 
-```
-anxiety_dependent_learning_via_latent_state_inference/
-├── README.md                          ← You are here
-├── pyproject.toml                     ← Dependencies
-├── .gitignore
-├── main.py                            ← Placeholder
-├── notebooks/
-│   ├── 01_mle_fundamentals/
-│   │   └── 1_maximum_likelihood_estimation_coin_toss.ipynb
-│   ├── 02_simulation/
-│   │   └── 2_gng_simulation_and_parameter_recovery.ipynb
-│   ├── 03_hmm_inference/
-│   │   ├── 3_hmm_action_outcome.ipynb
-│   │   └── 4_hmm_action_outcome_valence.ipynb
-│   ├── 04_analysis/
-│   │   └── 5_tracking_agent_qvals_sv.ipynb
-│   └── exploratory/
-│       └── RL_workbook.ipynb
-├── models/
-│   └── gng_m3.stan
-├── data/
-│   ├── raw/
-│   │   ├── blank_environment.csv
-│   │   ├── pure_task_environment.csv
-│   │   ├── simulated_agent_400T.csv
-│   │   └── simulated_agent_4000T.csv
-│   ├── interim/                      ← Generated by Step 2
-│   └── processed/                    ← Generated by Steps 3–4
-```
+## Attribution
 
----
+`models/gng_m3.stan` is copied unchanged from [hBayesDM](https://github.com/CCS-Lab/hBayesDM) (CCS Lab) and is licensed under GPL-3.0. Its internal "gng_m4" comment comes from the upstream file.
 
-## Key References & Notes
+## Author
 
-- **HMM Theory:** `hmmlearn` documentation and Rabiner's classic HMM tutorial
-- **RL Framework:** Rescorla-Wagner learning; see notebook cells for parameter definitions
-- **Block Design:** Inspired by empirical conflict adaptation paradigms (e.g., Simon task, Stroop variants)
-
----
-
-## Contributing & Next Steps
-
-To extend this work:
-1. **Integrate real behavioral data:** Replace simulated data in Step 2 with human/animal recordings
-2. **Fit hierarchical model:** Use `gng_m3.stan` + posterior predictive checks
-3. **Cross-validate HMM:** Compare state inference on held-out trials or alternative models (e.g., 4-state, DP-HMM)
-4. **Temporal dynamics:** Add drift-diffusion model coupling HMM states to reaction times
-
----
-
-**Author(s):** Aswin  
-
+Aswin Pradeep, IISER Mohali · Decision Lab, IIT Kanpur
